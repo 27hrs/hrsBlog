@@ -1,11 +1,13 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { collectImageUrls } from './lib/content.mjs'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const DIST = path.join(ROOT, '.vitepress', 'dist')
 const DATA = path.join(ROOT, '.vitepress', 'data', 'articles.json')
 const SHUOSHUO_DATA = path.join(ROOT, '.vitepress', 'data', 'shuoshuo.json')
+const ARTICLES_DIR = path.join(ROOT, 'articles')
 
 function fail(message) {
   errors.push(message)
@@ -57,6 +59,25 @@ for (const item of items) {
   if (item.cover?.startsWith('/')) {
     const coverFile = path.join(DIST, item.cover.replace(/^\//, ''))
     if (!existsSync(coverFile)) fail(`封面未进入构建产物：${item.cover}`)
+  }
+
+  /**
+   * 正文里的站内图片必须在构建产物里同名存在。
+   * 同步阶段会把它们下载到 public/assets/**，Vite 原样复制到 dist，
+   * 这里再校验一遍，防止「下载失败被改写成外链」之外的情况漏掉资源。
+   */
+  const sourceFile = path.join(ARTICLES_DIR, `${item.slug}.md`)
+  if (existsSync(sourceFile)) {
+    for (const url of collectImageUrls(read(sourceFile))) {
+      if (!url.startsWith('/assets/')) continue
+      const pathname = url.split(/[?#]/)[0]
+      const assetFile = path.resolve(DIST, `.${pathname}`)
+      if (!assetFile.startsWith(path.resolve(DIST) + path.sep)) {
+        fail(`正文图片路径非法：${url}`)
+        continue
+      }
+      if (!existsSync(assetFile)) fail(`正文图片未进入构建产物：${url}`)
+    }
   }
 }
 

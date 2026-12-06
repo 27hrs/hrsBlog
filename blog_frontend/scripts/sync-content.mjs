@@ -24,6 +24,13 @@ function log(message) {
   console.log(`[sync] ${message}`)
 }
 
+/** 正文里的站内图片已下载到 public/assets/image/，产物因此可以完全静态化。 */
+function logLocalizedAssets(result) {
+  if (result.localizedAssets) {
+    log(`已本地化 ${result.localizedAssets} 张正文图片到 public/assets/image`)
+  }
+}
+
 async function readExistingIndex() {
   try {
     const data = JSON.parse(await readFile(DATA_FILE, 'utf8'))
@@ -48,6 +55,7 @@ async function writeFixtures(reason) {
   }
 
   log(`已写入 ${result.count} 篇 fixture 文章、封面索引与 feed`)
+  logLocalizedAssets(result)
   return result
 }
 
@@ -114,6 +122,7 @@ async function syncFromApi() {
   }
 
   log(`已写入 ${result.count} 篇文章，同步时间 ${result.generatedAt}`)
+  logLocalizedAssets(result)
   return result
 }
 

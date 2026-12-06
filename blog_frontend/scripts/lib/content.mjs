@@ -138,6 +138,120 @@ export function normalizeMarkdown(markdown, title) {
   return content
 }
 
+/**
+ * 图片上下文的扫描结果。
+ * 只覆盖「行内图片」与「HTML 图片」两种写法，URL 文本在原文里的位置单独记下来，
+ * 这样替换时只动 URL 那几个字符，alt、title 等上下文一律保持原样。
+ */
+const CODE_SPAN_RE = /~~~[\s\S]*?~~~|```[\s\S]*?```|`[^`\n]*`/g
+const INLINE_IMAGE_RE =
+  /!\[[^\]]*\]\(\s*(<[^>\n]*>|[^\s)]+)(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)/dg
+const HTML_IMAGE_RE = /<img\b[^>]*?\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>/dgi
+
+/**
+ * 找出正文里所有图片 URL，并记录它们在原文中的位置。
+ *
+ * 跳过代码块与行内代码：教程正文里常出现「示例：`![](a.png)`」这类写法，
+ * 它们不是真实引用，不该触发下载，也不该被改写。
+ */
+function scanImageSpans(markdown) {
+  const text = String(markdown ?? '')
+  if (!text) return []
+
+  const codeRanges = []
+  CODE_SPAN_RE.lastIndex = 0
+  let codeMatch
+  while ((codeMatch = CODE_SPAN_RE.exec(text)) !== null) {
+    codeRanges.push([codeMatch.index, codeMatch.index + codeMatch[0].length])
+  }
+
+  const inCode = (position) =>
+    codeRanges.some(([start, end]) => position >= start && position < end)
+
+  const spans = []
+
+  INLINE_IMAGE_RE.lastIndex = 0
+  let inlineMatch
+  while ((inlineMatch = INLINE_IMAGE_RE.exec(text)) !== null) {
+    const indices = inlineMatch.indices[1]
+    if (!indices) continue
+
+    let [start, end] = indices
+    let url = text.slice(start, end)
+    // `![alt](<带空格的地址>)`：尖括号只是定界符，不属于地址本身。
+    if (url.startsWith('<') && url.endsWith('>')) {
+      url = url.slice(1, -1)
+      start += 1
+      end -= 1
+    }
+    if (!url || inCode(start)) continue
+
+    spans.push({ urlStart: start, urlEnd: end, url })
+  }
+
+  HTML_IMAGE_RE.lastIndex = 0
+  let htmlMatch
+  while ((htmlMatch = HTML_IMAGE_RE.exec(text)) !== null) {
+    let indices = null
+    for (let group = 1; group <= 3; group += 1) {
+      if (htmlMatch.indices[group]) {
+        indices = htmlMatch.indices[group]
+        break
+      }
+    }
+    if (!indices) continue
+
+    const [start, end] = indices
+    const url = text.slice(start, end)
+    if (!url || inCode(start)) continue
+
+    spans.push({ urlStart: start, urlEnd: end, url })
+  }
+
+  return spans.sort((left, right) => left.urlStart - right.urlStart)
+}
+
+/**
+ * 收集正文里出现的图片地址，按出现顺序去重。
+ *
+ * 只做收集，不判断地址指向哪里；调用方按自己的口径筛选（例如只处理站内 /assets/）。
+ */
+export function collectImageUrls(markdown) {
+  const urls = []
+  const seen = new Set()
+
+  for (const span of scanImageSpans(markdown)) {
+    if (seen.has(span.url)) continue
+    seen.add(span.url)
+    urls.push(span.url)
+  }
+
+  return urls
+}
+
+/**
+ * 按「原地址 → 新地址」映射改写正文里的图片地址，映射里没有的地址保持原样。
+ *
+ * 只替换图片上下文里的 URL 文本，普通链接、代码块都不受影响。
+ */
+export function replaceImageUrls(markdown, replacements) {
+  const text = String(markdown ?? '')
+  if (!replacements || replacements.size === 0) return text
+
+  const spans = scanImageSpans(text).filter((span) => replacements.has(span.url))
+  if (!spans.length) return text
+
+  let output = ''
+  let cursor = 0
+  for (const span of spans) {
+    output += text.slice(cursor, span.urlStart)
+    output += replacements.get(span.url)
+    cursor = span.urlEnd
+  }
+
+  return output + text.slice(cursor)
+}
+
 function uniquePairs(pairs) {
   const seen = new Set()
   return pairs.filter((pair) => {
