@@ -37,6 +37,7 @@ export const siteConfig = {
     { label: '友链', link: '/links/' },
     { label: '说说', link: '/shuoshuo/' },
     { label: '关于', link: '/about' },
+    { label: '开门', link: 'https://36023601.xyz/?plugin=randomlink' },
   ],
 
   /**
