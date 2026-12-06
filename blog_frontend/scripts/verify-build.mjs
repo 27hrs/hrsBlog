@@ -9,6 +9,9 @@ const DATA = path.join(ROOT, '.vitepress', 'data', 'articles.json')
 const SHUOSHUO_DATA = path.join(ROOT, '.vitepress', 'data', 'shuoshuo.json')
 const ARTICLES_DIR = path.join(ROOT, 'articles')
 
+/** 与 config.mjs 的 fence 规则同口径：围栏信息串首个词是 mermaid。 */
+const MERMAID_FENCE_RE = /^```mermaid[ \t]*$/m
+
 function fail(message) {
   errors.push(message)
 }
@@ -68,7 +71,9 @@ for (const item of items) {
    */
   const sourceFile = path.join(ARTICLES_DIR, `${item.slug}.md`)
   if (existsSync(sourceFile)) {
-    for (const url of collectImageUrls(read(sourceFile))) {
+    const source = read(sourceFile)
+
+    for (const url of collectImageUrls(source)) {
       if (!url.startsWith('/assets/')) continue
       const pathname = url.split(/[?#]/)[0]
       const assetFile = path.resolve(DIST, `.${pathname}`)
@@ -77,6 +82,15 @@ for (const item of items) {
         continue
       }
       if (!existsSync(assetFile)) fail(`正文图片未进入构建产物：${url}`)
+    }
+
+    /**
+     * 含 ```mermaid 围栏的文章必须编译出 MermaidBlock 组件容器。
+     * fence 规则一旦被改坏，图会退化成 Shiki 高亮的代码块（组件标记消失），
+     * 这里能在发布前拦住。
+     */
+    if (MERMAID_FENCE_RE.test(source) && !html.includes('mermaid-block')) {
+      fail(`Mermaid 图表没有编译成组件：${item.slug}`)
     }
   }
 }

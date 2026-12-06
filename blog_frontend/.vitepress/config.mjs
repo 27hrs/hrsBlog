@@ -100,6 +100,24 @@ export default defineConfig({
     image: {
       lazyLoading: true,
     },
+    config(md) {
+      const fence = md.renderer.rules.fence
+
+      /**
+       * ```mermaid 围栏交给 MermaidBlock 组件渲染成流程图。
+       *
+       * `html: false` 只关闭「源文本里的原始 HTML 解析」，不影响 renderer 规则
+       * 返回的字符串，所以输出组件标签不必放开 html。
+       * 源码用 encodeURIComponent 传值：属性值里不能出现引号、尖括号与换行。
+       */
+      md.renderer.rules.fence = (tokens, idx, options, env, self) => {
+        const token = tokens[idx]
+        if (token.info.trim().split(/\s+/)[0] !== 'mermaid') {
+          return fence(tokens, idx, options, env, self)
+        }
+        return `<MermaidBlock code="${encodeURIComponent(token.content)}" />`
+      }
+    },
   },
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }],
